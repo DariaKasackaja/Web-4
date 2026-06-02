@@ -1,3 +1,4 @@
+using BookLibrary;
 using BookLibrary.Logging;
 using BookLibrary.Middleware;
 using BookLibrary.Validators;
@@ -71,6 +72,9 @@ app.MapGet("/weatherforecast", () =>
 
 app.UseMiddleware<NotFoundRoutesMiddleware>();
 app.MapControllers();
+builder.Services.AddDbContext<ApplicationDbContext>(options =>
+    options.UseNpgsql(builder.Configuration
+        .GetConnectionString("DefaultConnection")));
 
 app.Run();
 
