@@ -1,10 +1,12 @@
 using BookLibrary;
 using BookLibrary.Logging;
 using BookLibrary.Middleware;
+using BookLibrary.Services;
 using BookLibrary.Validators;
 using FluentValidation;
 using FluentValidation.AspNetCore;
 using Microsoft.OpenApi.Models;
+using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -34,6 +36,11 @@ builder.Services.AddControllers(options =>
 });
 builder.Services.AddFluentValidationAutoValidation();
 builder.Services.AddValidatorsFromAssemblyContaining<BookValidator>();
+
+builder.Services.AddDbContext<ApplicationDbContext>(options =>
+    options.UseNpgsql(builder.Configuration
+        .GetConnectionString("DefaultConnection")));
+builder.Services.AddScoped<IBookRepository, BookRepository>();
 
 var app = builder.Build();
 
@@ -72,9 +79,6 @@ app.MapGet("/weatherforecast", () =>
 
 app.UseMiddleware<NotFoundRoutesMiddleware>();
 app.MapControllers();
-builder.Services.AddDbContext<ApplicationDbContext>(options =>
-    options.UseNpgsql(builder.Configuration
-        .GetConnectionString("DefaultConnection")));
 
 app.Run();
 

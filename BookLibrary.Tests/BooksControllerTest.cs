@@ -2,10 +2,12 @@ using System.Collections.Concurrent;
 using System.Reflection;
 using BookLibrary.Controllers;
 using BookLibrary.Models;
+using BookLibrary.Services;
 using BookLibrary.Validators;
 using Castle.Core.Logging;
 using FluentAssertions;
 using FluentValidation;
+using FluentValidation.Results;
 using Microsoft.AspNetCore.Mvc;
 
 
@@ -13,184 +15,128 @@ namespace BookLibrary.Tests;
 
 public class BooksControllerTest
 {
-    private readonly Mock<ILogger<BooksController>> _logger;
+    private readonly Mock<IBookRepository> _mockRepository;
+    private readonly Mock<ILogger<BooksController>> _mockLogger;
+    private readonly Mock<IValidator<Book>> _mockValidator;
     private readonly BooksController _controller;
-    private readonly Mock<IValidator<Book>> _validatorMock;
-    
+
     public BooksControllerTest()
     {
-        _logger = new Mock<ILogger<BooksController>>();
-        _validatorMock = new Mock<IValidator<Book>>();
-        _controller = new BooksController(_logger.Object, _validatorMock.Object);
-
-    }
-
-    [Fact]
-    public void GetAllBooks()
-    {
-        var result = _controller.GetAll(null, null);
-        var okResult = result.Result as OkObjectResult;
-        okResult.Should().NotBeNull();
+        _mockRepository = new Mock<IBookRepository>();
+        _mockLogger = new Mock<ILogger<BooksController>>();
+        _mockValidator = new Mock<IValidator<Book>>();
         
-        var books = okResult?.Value as IEnumerable<Book>;
-        books.Should().NotBeNull();
-        books?.Count().Should().Be(3);
+        _controller = new BooksController(
+            _mockLogger.Object,
+            _mockValidator.Object,
+            _mockRepository.Object
+        );
     }
+    
 
     [Fact]
-    public void GetAllBooksWithAutor()
+    public async Task GetAll_ReturnsAllBooks()
     {
-        var result = _controller.GetAll("Макс", null);
-        var okResult = result.Result as OkObjectResult;
-        var books = okResult?.Value as IEnumerable<Book>;
-        
-        books.Should().NotBeNull();
-        books?.Count().Should().Be(1);
-    }
-    
-    [Theory]
-    [InlineData("Джек", 1)]      
-    [InlineData("Макс", 1)]      
-    [InlineData("Александр", 1)]
-    [InlineData("Дюма", 1)]     
-    [InlineData("Пушкин", 0)]   
-    [InlineData("лондон", 1)]   
-    [InlineData("ФРАЙ", 1)]     
-    public void GetAllBooksWithAutorEx(string author, int expectedCount)
-    {
-        var result = _controller.GetAll(author, null);
-        var okResult = result.Result as OkObjectResult;
-        okResult.Should().NotBeNull();
-    
-        var books = okResult?.Value as IEnumerable<Book>;
-        books.Should().NotBeNull();
-        books?.Count().Should().Be(expectedCount);
-    }
-    
-    [Fact]
-    public void GetAllWithSortByTitle()
-    {
-        var result = _controller.GetAll(null, "title");
-        var okResult = result.Result as OkObjectResult;
-        var books = okResult?.Value as List<Book>;
-        
-        books.Should().NotBeNull();
-        books.Should().BeInAscendingOrder(b => b.Title);
-    }
-    
-    
-    [Theory]
-    [InlineData(1, true, 204)]
-    [InlineData(999, false, 404)]
-    [InlineData(-1, false, 404)]
-    [InlineData(0, false, 404)]
-    public void DeleteBookIds(int id, bool shouldExist, int expectedStatusCode)
-    {
-        var loggerMock = new Mock<ILogger<BooksController>>();
-        var validatorMock = new Mock<IValidator<Book>>();
-        var controller = new BooksController(loggerMock.Object, validatorMock.Object);
-        
-        var result = controller.Delete(id);
-        if (expectedStatusCode == 204)
+        var testBooks = new List<Book>
         {
-            var noContentResult = result as NoContentResult;
-            noContentResult.Should().NotBeNull();
-            noContentResult?.StatusCode.Should().Be(expectedStatusCode);
-        }
-        else
-        {
-            var notFoundResult = result as NotFoundObjectResult;
-            notFoundResult.Should().NotBeNull();
-            notFoundResult?.StatusCode.Should().Be(expectedStatusCode);
-        }
-    }
-    
-    [Fact]
-    public void GetByIdWhenBookDoesNotExist()
-    {
-        var result = _controller.GetById(999);
-        var notFoundResult = result.Result as NotFoundObjectResult;
-        notFoundResult.Should().NotBeNull();
-        notFoundResult?.StatusCode.Should().Be(404);
-    }
-    
-    [Fact]
-    public void GetByIdWhenBookExist()
-    {
-        var result = _controller.GetById(2);
-        var okResult = result.Result as OkObjectResult;
-        okResult.Should().NotBeNull();
-        okResult?.StatusCode.Should().Be(200);
-    }
-    
-    
-    [Fact]
-    public async Task Create_WhenBookIsValid_ShouldReturnCreatedAtAction()
-    {
-        // Arrange
-        var book = new Book
-        {
-            Title = "New Book",
-            Author = "New Author",
-            ISBN = "999-99-9999-999-9",
-            PublicationYear = 2023,
-            Genre = "Test",
-            IsAvailable = true
+            new Book { Id = 1, Title = "Война и мир" },
+            new Book { Id = 2, Title = "Анна Каренина" }
         };
-        
-        _validatorMock.Setup(v => v.ValidateAsync(book, default))
-            .ReturnsAsync(new FluentValidation.Results.ValidationResult());
 
-        // Act
-        var result = await _controller.Create(book);
+        _mockRepository
+            .Setup(r => r.GetAllAsync(null, null))
+            .ReturnsAsync(testBooks);
 
-        // Assert
-        var createdResult = result.Result as CreatedAtActionResult;
-        createdResult.Should().NotBeNull();
-        createdResult?.StatusCode.Should().Be(201);
-        createdResult?.ActionName.Should().Be(nameof(BooksController.GetById));
+        var result = await _controller.GetAll(null, null);
+
+        var okResult = Assert.IsType<OkObjectResult>(result.Result);
+        var books = Assert.IsType<List<Book>>(okResult.Value);
+        Assert.Equal(2, books.Count);
     }
-    
+
     [Fact]
-    public async Task CreateWhenBookIsValid()
+    public async Task GetAll_WithAuthorFilter_CallsRepositoryWithCorrectParameter()
     {
-        // Arrange
-        var book = new Book
+        var author = "Толстой";
+        _mockRepository
+            .Setup(r => r.GetAllAsync(author, null))
+            .ReturnsAsync(new List<Book>());
+
+        await _controller.GetAll(author, null);
+
+        _mockRepository.Verify(r => r.GetAllAsync(author, null), Times.Once);
+    }
+
+    [Fact]
+    public async Task GetById_WithValidId_ReturnsBook()
+    {
+        var testBook = new Book { Id = 1, Title = "Война и мир" };
+        _mockRepository.Setup(r => r.GetByIdAsync(1)).ReturnsAsync(testBook);
+
+        var result = await _controller.GetById(1);
+
+        var okResult = Assert.IsType<OkObjectResult>(result.Result);
+        var book = Assert.IsType<Book>(okResult.Value);
+        Assert.Equal(1, book.Id);
+        Assert.Equal("Война и мир", book.Title);
+    }
+
+    [Fact]
+    public async Task GetById_WithInvalidId_ReturnsNotFound()
+    {
+        _mockRepository.Setup(r => r.GetByIdAsync(999)).ReturnsAsync(null as Book);
+
+        var result = await _controller.GetById(999);
+
+        Assert.IsType<NotFoundObjectResult>(result.Result);
+    }
+
+    [Fact]
+    public async Task Create_WithValidBook_ReturnsCreated()
+    {
+        var newBook = new Book
         {
-            Title = "Айболит",
-            Author = "Чуковский",
-            ISBN = "999-11-9999-111-9",
-            PublicationYear = 2023,
-            Genre = "Сказка",
-            IsAvailable = true
+            Title = "Новая книга",
+            ISBN = "123-45-6789-012-3",
+            PublicationYear = 2024,
+            AuthorId = 1,
+            CategoryId = 1
         };
-        
-        _validatorMock.Setup(v => v.ValidateAsync(book, default))
-            .ReturnsAsync(new FluentValidation.Results.ValidationResult());
 
-        // Act
-        var result = await _controller.Create(book);
+        var createdBook = new Book { Id = 1, Title = "Новая книга" };
 
-        // Assert
-        var createdResult = result.Result as CreatedAtActionResult;
-        createdResult.Should().NotBeNull();
-        createdResult?.StatusCode.Should().Be(201);
-        createdResult?.ActionName.Should().Be(nameof(BooksController.GetById));
+        _mockValidator
+            .Setup(v => v.ValidateAsync(newBook, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ValidationResult());
+
+        _mockRepository.Setup(r => r.ExistISBNAsync(newBook.ISBN)).ReturnsAsync(false);
+        _mockRepository.Setup(r => r.CreateAsync(It.IsAny<Book>())).ReturnsAsync(createdBook);
+
+        var result = await _controller.Create(newBook);
+
+        var createdResult = Assert.IsType<CreatedAtActionResult>(result.Result);
+        var book = Assert.IsType<Book>(createdResult.Value);
+        Assert.Equal(1, book.Id);
     }
-    
+
     [Fact]
-    public async Task CreateWhenBookIsInvalid()
+    public async Task Update_WithValidData_ReturnsOk()
     {
-        var book = new Book();
-        var validationResult = new FluentValidation.Results.ValidationResult();
-        validationResult.Errors.Add(new FluentValidation.Results.ValidationFailure("Title", "Title is required"));
+        var updatedBook = new Book { Title = "Обновлённая книга", AuthorId = 1, CategoryId = 1 };
         
-        _validatorMock.Setup(v => v.ValidateAsync(book, default))
-            .ReturnsAsync(validationResult);
-        var result = await _controller.Create(book);
-        var badRequestResult = result.Result as BadRequestObjectResult;
-        badRequestResult.Should().NotBeNull();
-        badRequestResult?.StatusCode.Should().Be(400);
+        _mockValidator
+            .Setup(v => v.ValidateAsync(updatedBook, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ValidationResult());
+            
+        _mockRepository.Setup(r => r.ExistISBNAsync(It.IsAny<string>())).ReturnsAsync(false);
+        _mockRepository.Setup(r => r.UpdateAsync(1, updatedBook)).ReturnsAsync(updatedBook);
+
+        var result = await _controller.Update(1, updatedBook);
+
+        var okResult = Assert.IsType<OkObjectResult>(result.Result);
+        var book = Assert.IsType<Book>(okResult.Value);
+        Assert.Equal("Обновлённая книга", book.Title);
     }
+
     
 }

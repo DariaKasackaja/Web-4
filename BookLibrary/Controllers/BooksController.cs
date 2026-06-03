@@ -1,6 +1,7 @@
 using FluentValidation;
 using System.Collections.Concurrent;
 using BookLibrary.Models;
+using BookLibrary.Services;
 using Microsoft.AspNetCore.Mvc;
 
 namespace BookLibrary.Controllers;
@@ -13,79 +14,23 @@ public class BooksController : ControllerBase
 
     private readonly ILogger<BooksController> _logger;
     private readonly IValidator<Book> _validator;
-    private static int _id = 1;
+    private readonly IBookRepository _bookRepository;
 
-    public BooksController(ILogger<BooksController> logger, IValidator<Book> validator)
+    public BooksController(ILogger<BooksController> logger, 
+        IValidator<Book> validator,
+        IBookRepository bookRepository)
     {
         _logger = logger;
         _validator = validator;
-        
-        if(_books.IsEmpty)
-            AddBooks();
-    }
-    
-    private void AddBooks() {
-        _logger.LogInformation("Adding books");
-
-        var books = new[]
-        {
-            new Book
-            {
-                Id = _id++,
-                Title = "Мартин Иден",
-                Author = "Джек Лондон",
-                ISBN = "342-23-9003-897-1",
-                PublicationYear = 1909,
-                Genre = "Роман",
-                IsAvailable = true
-            },
-            new Book
-            {
-                Id = _id++,
-                Title = "Лабиринты Ехо",
-                Author = "Макс Фрай",
-                ISBN = "290-11-9976-767-5",
-                PublicationYear = 1996,
-                Genre = "Фантастика",
-                IsAvailable = true
-            },
-            new Book
-            {
-                Id = _id++,
-                Title = "Граф Монте-Кристо",
-                Author = "Александр Дюма",
-                ISBN = "111-22-3344-556-7",
-                PublicationYear = 1844,
-                Genre = "Роман",
-                IsAvailable = false
-            }
-
-        };
-        
-        foreach(var book in books) 
-            _books.TryAdd(book.Id, book);
+        _bookRepository = bookRepository;
     }
 
     [HttpPut("{id}")]
     public async Task<ActionResult<Book>> Update(int id, Book book)
     {
         _logger.LogInformation("Updating book {id}", id);
-        var validatorResult = await _validator.ValidateAsync(book);
-        if (!validatorResult.IsValid)
-        {
-            _logger.LogWarning("Validation failed: {Errors}", validatorResult.Errors);
-            return BadRequest(validatorResult.Errors);
-        }
-
-        if (!_books.ContainsKey(id))
-        {
-            _logger.LogWarning("Book not found");
-            return NotFound(new { message = "Book not found" });
-        }
-
-        book.Id = id;
-        _books[id] = book;
-        return Ok(book);
+        var newBook =  await _bookRepository.UpdateAsync(id, book);
+        return Ok(newBook);
     }
 
     [HttpDelete("{id}")]
@@ -100,34 +45,21 @@ public class BooksController : ControllerBase
     
 
     [HttpGet]
-    public ActionResult<IEnumerable<Book>> GetAll(string? author,  string? sortBy)
+    public async Task<ActionResult<IEnumerable<Book>>> GetAll(string? author,  string? sortBy)
     {
         _logger.LogInformation("Getting all books");
-        var booksQvery = _books.Values.AsEnumerable();
-        if (!string.IsNullOrWhiteSpace(author))
-        {
-            _logger.LogInformation("Getting all books with author {author}", author);
-            booksQvery = booksQvery
-                .Where(book => 
-                    book.Author.Contains(author, StringComparison.OrdinalIgnoreCase));
-        }
-
-        if (!string.IsNullOrWhiteSpace(sortBy) && sortBy == "title")
-        {
-            booksQvery = booksQvery.OrderBy(book => book.Title);
-        }
-        else if (sortBy == "author")
-        {
-            booksQvery = booksQvery.OrderBy(book => book.Author);
-        }
-        return Ok(booksQvery.ToList());
+        var books = await _bookRepository.GetAllAsync(author, sortBy);
+        return Ok(books);
     }
 
     [HttpGet("{id}")]
-    public ActionResult<Book> GetById(int id)
+    public async Task<ActionResult<Book>> GetById(int id)
     {
         _logger.LogInformation("Getting book by id={id}", id);
-        if(_books.TryGetValue(id, out var book))
+        
+        var book = await _bookRepository.GetByIdAsync(id);
+        
+        if(book != null)
             return Ok (book);
         
         return NotFound(new { message = "Book not found" });
@@ -144,15 +76,24 @@ public class BooksController : ControllerBase
             return BadRequest(validatorResult.Errors);
         }
 
-        if (_books.Values.Select(currentBook => currentBook.ISBN)
-            .Contains(book.ISBN, StringComparer.OrdinalIgnoreCase))
+        if (await _bookRepository.ExistISBNAsync(book.ISBN))
         {
             _logger.LogWarning("Book already exists");
             return Conflict(new { message = "Book already exists"});
         }
 
-        book.Id = _id++;
-        _books.TryAdd(book.Id, book);
-        return CreatedAtAction(nameof(GetById), new { id = book.Id }, book);
+        var newBook = await _bookRepository.CreateAsync(book);
+        return CreatedAtAction(nameof(GetById), new { id = book.Id }, newBook);
+    }
+
+    [HttpGet("with-details")]
+    public async Task<ActionResult<IEnumerable<object>>> GetBooksWithDetails()
+    {
+        _logger.LogInformation("Getting all books");
+
+        var books = await _bookRepository
+            .GetAllWithDetailsAsync();
+        
+        return Ok(books);
     }
 }
