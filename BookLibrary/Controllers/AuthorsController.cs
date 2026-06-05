@@ -19,12 +19,16 @@ public class AuthorsController : ControllerBase
     }
 
     [HttpGet("{id}/books")]
-    public async Task<ActionResult<Book>> GetBooksFromAuthor(int id)
+    public async Task<ActionResult<AuthorDto>> GetBooksFromAuthor(int id)
     {
         _logger.LogInformation("Get book from author id {id}", id);
         
-        var books = await _bookRepository.GetAllBooksFromAuthorAsync(id);
-        
-        return Ok(books);
+        var author = await _bookRepository
+            .GetAllBooksFromAuthorAsync(id);
+        if (author == null)
+        {
+            return NotFound(new { message = "Author not found." });
+        }
+        return Ok(author);
     }    
 }

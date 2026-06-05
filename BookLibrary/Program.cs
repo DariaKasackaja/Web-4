@@ -1,3 +1,5 @@
+using System.Reflection;
+using System.Text.Json.Serialization;
 using BookLibrary;
 using BookLibrary.Logging;
 using BookLibrary.Middleware;
@@ -25,15 +27,26 @@ builder.Services.AddSwaggerGen(options =>
         Title = "BookLibrary API",
         Description = "An ASP.NET Core Web API for Book Library",
     });
-    var xmlFilename = "BookLibrary.xml";
-    options.IncludeXmlComments(xmlFilename);
+    
+    var xmlFile = $"{Assembly.GetExecutingAssembly().GetName().Name}.xml";
+    var xmlPath = Path.Combine(AppContext.BaseDirectory, xmlFile);
+    if (File.Exists(xmlPath))
+    {
+        options.IncludeXmlComments(xmlPath);
+    }
+    
 });
 
 builder.Services.AddControllers(options =>
 {
     options.Filters.Add<BooksExceptionFilter>();
     options.Filters.Add<ResponseFilter>();
+}).AddJsonOptions(options =>
+{
+    options.JsonSerializerOptions.ReferenceHandler = ReferenceHandler.IgnoreCycles;
+    options.JsonSerializerOptions.WriteIndented = true;
 });
+    
 builder.Services.AddFluentValidationAutoValidation();
 builder.Services.AddValidatorsFromAssemblyContaining<BookValidator>();
 

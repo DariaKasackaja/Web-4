@@ -25,27 +25,47 @@ public class BooksController : ControllerBase
         _bookRepository = bookRepository;
     }
 
+    /// <summary>
+    ///
+    /// </summary>
+    /// <param name="id"></param>
+    /// <param name="book"></param>
+    /// <returns></returns>
     [HttpPut("{id}")]
-    public async Task<ActionResult<Book>> Update(int id, Book book)
+    public async Task<ActionResult<BookDTO>> Update(int id, Book book)
     {
         _logger.LogInformation("Updating book {id}", id);
         var newBook =  await _bookRepository.UpdateAsync(id, book);
+        if(newBook == null)
+            return NotFound(new { message = "Book not found or data error." });
+        
         return Ok(newBook);
     }
 
     [HttpDelete("{id}")]
-    public ActionResult Delete(int id)
+    public async Task<ActionResult> Delete(int id)
     {
         _logger.LogInformation("Deleting book {id}", id);
-       
-       if( _books.TryRemove(id, out _)) return  NoContent();
-       return NotFound(new { message = "Book not found" });
+
+        var book = await _bookRepository.GetByIdAsync(id);
+        if (book == null)
+        {
+            return NotFound(new { message = "Book not found." });
+        }
+
+        var res = await _bookRepository.DeleteAsync(id);
+        if ( res )
+        {
+            _logger.LogInformation("Book with id {id} successfully deleted", id);
+            return Ok(new { message = $"Book with id {id} successfully deleted" });
+        }
+        return NotFound(new { message = "Delete error." });
     }
     
     
 
     [HttpGet]
-    public async Task<ActionResult<IEnumerable<Book>>> GetAll(string? author,  string? sortBy)
+    public async Task<ActionResult<IEnumerable<BookDTO>>> GetAll(string? author,  string? sortBy)
     {
         _logger.LogInformation("Getting all books");
         var books = await _bookRepository.GetAllAsync(author, sortBy);
@@ -53,7 +73,7 @@ public class BooksController : ControllerBase
     }
 
     [HttpGet("{id}")]
-    public async Task<ActionResult<Book>> GetById(int id)
+    public async Task<ActionResult<BookDTO>> GetById(int id)
     {
         _logger.LogInformation("Getting book by id={id}", id);
         
@@ -66,7 +86,7 @@ public class BooksController : ControllerBase
     }
 
     [HttpPost]
-    public async Task<ActionResult<Book>> Create(Book book) //  явном виде Create([FromBody] Book book)
+    public async Task<ActionResult<BookDTO>> Create(Book book) //  явном виде Create([FromBody] Book book)
     {
         _logger.LogInformation("Createing new book");
         var validatorResult = await _validator.ValidateAsync(book);
@@ -87,7 +107,7 @@ public class BooksController : ControllerBase
     }
 
     [HttpGet("with-details")]
-    public async Task<ActionResult<IEnumerable<object>>> GetBooksWithDetails()
+    public async Task<ActionResult<IEnumerable<BookDtoAll>>> GetBooksWithDetails()
     {
         _logger.LogInformation("Getting all books");
 
